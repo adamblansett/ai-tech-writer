@@ -1,9 +1,15 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings, validate_production_security
+from app.core.database import create_engine_and_sessionmaker, init_db
+from app.core.llm import LLMRouter
 from app.core.middleware import SecurityHeadersMiddleware
+from app.core.seed import seed_demo_data
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
@@ -11,15 +17,33 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     cfg = settings_override or get_settings()
     validate_production_security(cfg)
 
+    engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
+    llm_router = LLMRouter(cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await init_db(engine)
+        if cfg.auto_seed_demo_data and cfg.app_env.strip().lower() != "production":
+            await seed_demo_data(session_factory, cfg)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
     application = FastAPI(
         title=cfg.app_name,
-        version="0.1.0",
+        version="1.0.0",
         description=(
-            "Open-source, self-hosted AI technical writing platform that turns pull requests, "
-            "OpenAPI specs, and architecture changes into accurate docs and changelogs while "
-            "flagging stale pages and enforcing glossary rules."
+            "Open-source, self-hosted AI technical writer and knowledge base engineering "
+            "platform for doc ingestion, API drift detection, editorial style linting, and "
+            "HITL-gated publishing."
         ),
+        lifespan=lifespan,
     )
+    application.state.settings = cfg
+    application.state.engine = engine
+    application.state.session_factory = session_factory
+    application.state.llm_router = llm_router
 
     application.add_middleware(
         CORSMiddleware,
