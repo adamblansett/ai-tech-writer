@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -109,3 +112,75 @@ def test_tech_writer_secret_and_pii_redaction() -> None:
     assert "SecretToken" not in res.redacted_text
     assert "[REDACTED_TOKEN]" in res.redacted_text
     assert "[REDACTED_EMAIL]" in res.redacted_text
+
+
+async def test_tech_writer_v11_github_pr_webhook_hmac_and_autodraft(tmp_path: Path) -> None:
+    db_file = tmp_path / "ai_tech_writer_webhook.db"
+    cfg = Settings(
+        app_env="test",
+        database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
+        auto_seed_demo_data=True,
+        github_webhook_secret="test-webhook-secret-123",
+    )
+    app = create_app(cfg)
+    transport = ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        api_payload = {
+            "repository": "adamblansett/sample-api",
+            "pr_number": 42,
+            "title": "Add billing webhook router endpoint",
+            "head_sha": "abc1234def5678",
+            "changed_files": ["backend/app/api/router.py", "docs/openapi.yaml"],
+            "diff_summary": "Added POST /v1/billing/webhook with idempotency key support.",
+        }
+        raw_api = json.dumps(api_payload).encode("utf-8")
+        bad_sig = await client.post(
+            "/api/v1/ingestion/webhooks/github-pr",
+            content=raw_api,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=deadbeef"},
+        )
+        assert bad_sig.status_code == 401
+
+        good_sig = "sha256=" + hmac.new(
+            b"test-webhook-secret-123", raw_api, hashlib.sha256
+        ).hexdigest()
+        accepted = await client.post(
+            "/api/v1/ingestion/webhooks/github-pr",
+            content=raw_api,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig},
+        )
+        assert accepted.status_code == 200
+        body = accepted.json()
+        assert body["status"] == "drafted"
+        assert body["hitl_gate"] == "pending_approval"
+        assert len(body["api_files_detected"]) == 2
+        draft_id = body["drafted_pr_id"]
+        assert draft_id is not None
+
+        # Auto-drafted PR must remain locked behind HTTP 409 until HITL approved.
+        blocked = await client.post(f"/api/v1/publishing/prs/{draft_id}/publish")
+        assert blocked.status_code == 409
+
+        non_api_payload = {
+            "repository": "adamblansett/sample-api",
+            "pr_number": 43,
+            "title": "Fix typo in internal test helper",
+            "head_sha": "fedcba9876543",
+            "changed_files": ["tests/helper.py"],
+            "diff_summary": "Cleaned up whitespace in unit test helper.",
+        }
+        raw_non_api = json.dumps(non_api_payload).encode("utf-8")
+        sig2 = "sha256=" + hmac.new(
+            b"test-webhook-secret-123", raw_non_api, hashlib.sha256
+        ).hexdigest()
+        res2 = await client.post(
+            "/api/v1/ingestion/webhooks/github-pr",
+            content=raw_non_api,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": sig2},
+        )
+        assert res2.status_code == 200
+        assert res2.json()["status"] == "indexed_only"
+        assert res2.json()["drafted_pr_id"] is None

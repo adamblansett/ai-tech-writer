@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-tech-writer-backend"
-version = "0.1.0"
+version = "1.1.0"
 description = "Open-source, self-hosted AI technical writing platform that turns pull requests, OpenAPI specs, and architecture changes into accurate docs and changelogs while flagging stale pages and enforcing glossary rules."
 requires-python = ">=3.12"
 license = {text = "MIT"}
