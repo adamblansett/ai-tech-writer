@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit_event
 from app.core.database import get_db
 from app.core.llm import LLMRequest, LLMRouter
+from app.core.telemetry import telemetry
 from app.publishing.models import DocPullRequest
 
 router = APIRouter(prefix="/publishing", tags=["publishing"])
@@ -109,6 +110,7 @@ async def approve_doc_pr(
     )
     await db.commit()
     await db.refresh(pr)
+    telemetry.record_hitl_approval()
     return DocPrOut.model_validate(pr)
 
 
@@ -121,6 +123,7 @@ async def publish_doc_pr(pr_id: str, db: AsyncSession = Depends(get_db)) -> DocP
     if pr is None:
         raise HTTPException(status_code=404, detail="Documentation PR not found")
     if pr.status != "approved" or not pr.approved_by:
+        telemetry.record_hitl_blocked_409()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -140,4 +143,5 @@ async def publish_doc_pr(pr_id: str, db: AsyncSession = Depends(get_db)) -> DocP
     )
     await db.commit()
     await db.refresh(pr)
+    telemetry.record_hitl_publish()
     return DocPrOut.model_validate(pr)

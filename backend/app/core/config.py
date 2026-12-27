@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+APP_VERSION = "1.2.0"
 _DEFAULT_DEV_SECRET = "dev-insecure-secret-change-in-production-32bytes"
 
 
@@ -19,12 +20,25 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_name: str = "AI Technical Writer & Knowledge Base Engineer"
     app_slug: str = "ai-tech-writer"
+    app_version: str = APP_VERSION
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     database_url: str = "sqlite+aiosqlite:///./ai_tech_writer.db"
     auto_seed_demo_data: bool = True
+
+    redis_url: str = "redis://redis:6379/0"
+    celery_broker_url: str = "redis://redis:6379/0"
+    celery_result_backend: str = "redis://redis:6379/1"
+    task_execution_mode: Literal["inline", "celery"] = "inline"
+    celery_task_always_eager: bool = False
+    stale_pr_sla_hours: int = 24
+
+    rate_limit_enabled: bool = True
+    rate_limit_requests: int = 120
+    rate_limit_window_seconds: int = 60
+    metrics_enabled: bool = True
 
     llm_default_provider: Literal["mock", "ollama", "gemini"] = "mock"
     llm_fallback_providers: str = "ollama,gemini,mock"

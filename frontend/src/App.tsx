@@ -287,7 +287,18 @@ export default function App() {
                 <div className="mt-2 flex gap-2">
                   <button
                     type="button"
-                    onClick={() => void techWriterApi.approvePr(pr.id, editorInput).then(refreshAll)}
+                    onClick={() =>
+                      void techWriterApi
+                        .approvePr(pr.id, editorInput)
+                        .then(async (updated) => {
+                          setErrorMsg(null);
+                          setBanner(`Approved PR "${updated.title}" by ${editorInput}`);
+                          await refreshAll();
+                        })
+                        .catch((err) =>
+                          setErrorMsg(err instanceof Error ? err.message : 'Approval failed'),
+                        )
+                    }
                     className="rounded bg-slate-800 px-2.5 py-1 text-white"
                   >
                     Approve PR
@@ -297,8 +308,15 @@ export default function App() {
                     onClick={() =>
                       void techWriterApi
                         .publishPr(pr.id)
-                        .then(refreshAll)
-                        .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Blocked'))
+                        .then(async (updated) => {
+                          setErrorMsg(null);
+                          setBanner(`Published PR "${updated.title}" to ${updated.doc_path}`);
+                          await refreshAll();
+                        })
+                        .catch((err) => {
+                          setBanner(null);
+                          setErrorMsg(err instanceof Error ? err.message : 'Blocked');
+                        })
                     }
                     className="rounded bg-indigo-600 px-2.5 py-1 text-white"
                   >
